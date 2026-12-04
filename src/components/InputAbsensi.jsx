@@ -17,7 +17,7 @@ import {
   Sparkles
 } from 'lucide-react';
 import { JAM_PELAJARAN, getJamPelajaranByDate } from '../data/initialData';
-import { getTodayDateString } from '../utils/storage';
+import { getTodayDateString, cleanupLegacyAttendanceCache } from '../utils/storage';
 
 export default function InputAbsensi({ 
   classes, 
@@ -74,7 +74,13 @@ export default function InputAbsensi({
       localStorage.setItem(getDraftKey(selectedClass, selectedDate), JSON.stringify(map));
       setHasDraft(true);
     } catch (e) {
-      console.warn("Gagal simpan draf lokal:", e);
+      cleanupLegacyAttendanceCache();
+      try {
+        localStorage.setItem(getDraftKey(selectedClass, selectedDate), JSON.stringify(map));
+        setHasDraft(true);
+      } catch (retryErr) {
+        console.warn("Gagal simpan draf lokal:", retryErr);
+      }
     }
   };
 
@@ -265,7 +271,12 @@ export default function InputAbsensi({
       }
     } catch (err) {
       console.error("Gagal menyimpan absensi:", err);
-      alert("Gagal menyimpan absensi. Silakan periksa koneksi internet Anda.");
+      const detail = err?.code || err?.message || '';
+      alert(
+        detail
+          ? `Gagal menyimpan absensi ke server (${detail}). Pastikan koneksi internet stabil lalu coba klik Simpan lagi.`
+          : "Gagal menyimpan absensi. Silakan periksa koneksi internet Anda."
+      );
     } finally {
       setIsSaving(false);
     }

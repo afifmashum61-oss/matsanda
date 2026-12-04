@@ -15,6 +15,41 @@ const KEYS = {
   GRADES: 'mts_grades',
 };
 
+// Safe wrapper for localStorage writes so QuotaExceededError / Safari Private Mode never blocks Cloud sync
+export const safeSetLocalStorage = (key, value) => {
+  try {
+    const serialized = typeof value === 'string' ? value : JSON.stringify(value);
+    localStorage.setItem(key, serialized);
+    return true;
+  } catch (err) {
+    console.warn(`LocalStorage write skipped for "${key}":`, err?.name || err?.message);
+    return false;
+  }
+};
+
+// Free up the 5MB iOS/WebKit localStorage quota previously consumed by mts_attendance & stale drafts
+export const cleanupLegacyAttendanceCache = () => {
+  try {
+    localStorage.removeItem(KEYS.ATTENDANCE);
+    const cutoff = new Date();
+    cutoff.setDate(cutoff.getDate() - 7);
+    const cutoffStr = `${cutoff.getFullYear()}-${String(cutoff.getMonth() + 1).padStart(2, '0')}-${String(cutoff.getDate()).padStart(2, '0')}`;
+    const keysToRemove = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('mts_draft_absensi_')) {
+        const match = k.match(/_(\d{4}-\d{2}-\d{2})$/);
+        if (match && match[1] < cutoffStr) {
+          keysToRemove.push(k);
+        }
+      }
+    }
+    keysToRemove.forEach(k => localStorage.removeItem(k));
+  } catch (err) {
+    console.warn("Cleanup local cache skipped:", err);
+  }
+};
+
 // Always returns YYYY-MM-DD in local time (WIB UTC+7) without timezone shift bugs
 export const getTodayDateString = () => {
   const now = new Date();
@@ -25,13 +60,13 @@ export const getTodayDateString = () => {
 };
 
 export const getSchoolProfile = () => {
-  const data = localStorage.getItem(KEYS.SCHOOL);
-  if (!data) return INITIAL_SCHOOL_PROFILE;
   try {
+    const data = localStorage.getItem(KEYS.SCHOOL);
+    if (!data) return INITIAL_SCHOOL_PROFILE;
     const profile = JSON.parse(data);
     if (profile.tahunAjaran === '2025/2026') {
       profile.tahunAjaran = '2026/2027';
-      localStorage.setItem(KEYS.SCHOOL, JSON.stringify(profile));
+      safeSetLocalStorage(KEYS.SCHOOL, profile);
     }
     return profile;
   } catch (err) {
@@ -40,14 +75,14 @@ export const getSchoolProfile = () => {
 };
 
 export const saveSchoolProfile = async (profile) => {
-  localStorage.setItem(KEYS.SCHOOL, JSON.stringify(profile));
+  safeSetLocalStorage(KEYS.SCHOOL, profile);
   await syncSchoolProfileToCloud(profile);
 };
 
 export const getClasses = () => {
-  const data = localStorage.getItem(KEYS.CLASSES);
-  if (!data) return INITIAL_CLASSES;
   try {
+    const data = localStorage.getItem(KEYS.CLASSES);
+    if (!data) return INITIAL_CLASSES;
     const stored = JSON.parse(data);
     let updated = false;
     const updatedStored = stored.map(c => {
@@ -60,7 +95,7 @@ export const getClasses = () => {
     });
 
     if (updated) {
-      localStorage.setItem(KEYS.CLASSES, JSON.stringify(updatedStored));
+      safeSetLocalStorage(KEYS.CLASSES, updatedStored);
     }
     return updatedStored;
   } catch (err) {
@@ -69,7 +104,7 @@ export const getClasses = () => {
 };
 
 export const saveClasses = async (classes) => {
-  localStorage.setItem(KEYS.CLASSES, JSON.stringify(classes));
+  safeSetLocalStorage(KEYS.CLASSES, classes);
   await syncClassesToCloud(classes);
 };
 
@@ -96,9 +131,9 @@ export const sortStudentsAlphabetically = (studentsList) => {
 };
 
 export const getStudents = () => {
-  const data = localStorage.getItem(KEYS.STUDENTS);
-  if (!data) return [];
   try {
+    const data = localStorage.getItem(KEYS.STUDENTS);
+    if (!data) return [];
     return sortStudentsAlphabetically(JSON.parse(data));
   } catch (err) {
     return [];
@@ -107,24 +142,22 @@ export const getStudents = () => {
 
 export const saveStudents = async (students) => {
   const sorted = sortStudentsAlphabetically(students);
-  localStorage.setItem(KEYS.STUDENTS, JSON.stringify(sorted));
+  safeSetLocalStorage(KEYS.STUDENTS, sorted);
   await syncStudentsToCloud(sorted);
 };
 
 export const getAttendance = () => {
-  const data = localStorage.getItem(KEYS.ATTENDANCE);
-  return data ? JSON.parse(data) : INITIAL_ATTENDANCE;
+  return INITIAL_ATTENDANCE;
 };
 
 export const saveAttendance = async (records, targetDate, classId) => {
-  localStorage.setItem(KEYS.ATTENDANCE, JSON.stringify(records));
   await syncAttendanceToCloud(records, classId, targetDate);
 };
 
 export const getGrades = () => {
-  const data = localStorage.getItem(KEYS.GRADES);
-  if (!data) return {};
   try {
+    const data = localStorage.getItem(KEYS.GRADES);
+    if (!data) return {};
     return JSON.parse(data);
   } catch (err) {
     return {};
@@ -145,7 +178,7 @@ export const saveGradeForClassSubject = async (classId, mapelId, semester, grade
     ...currentGrades,
     [docId]: updatedDoc
   };
-  localStorage.setItem(KEYS.GRADES, JSON.stringify(updatedGrades));
+  safeSetLocalStorage(KEYS.GRADES, updatedGrades);
   try {
     await syncGradesToCloud(classId, mapelId, semester, updatedDoc);
   } catch (err) {
@@ -158,12 +191,12 @@ export const resetDataToDefault = () => {
   console.warn("Reset to default has been disabled to prevent accidental loss of school database.");
 };
 
-export const exportFullBackup = () => {
+export const exportFullBackup = (liveAttendance = []) => {
   const backup = {
     schoolProfile: getSchoolProfile(),
     classes: getClasses(),
     students: getStudents(),
-    attendance: getAttendance(),
+    attendance: Array.isArray(liveAttendance) && liveAttendance.length > 0 ? liveAttendance : getAttendance(),
     grades: getGrades(),
     exportedAt: new Date().toISOString()
   };

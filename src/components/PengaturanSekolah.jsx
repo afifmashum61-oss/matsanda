@@ -20,6 +20,7 @@ export default function PengaturanSekolah({
   onSaveProfile, 
   classes, 
   onSaveClasses,
+  attendance,
   onLockAdmin
 }) {
   const [profile, setProfile] = useState({ ...schoolProfile });
@@ -422,7 +423,7 @@ export default function PengaturanSekolah({
             <p className="text-xs text-slate-500">Unduh cadangan seluruh data absensi, kelas, dan data siswa ke perangkat Anda.</p>
           </div>
           <button
-            onClick={exportFullBackup}
+            onClick={() => exportFullBackup(attendance)}
             className="inline-flex items-center gap-2 bg-slate-800 hover:bg-slate-900 text-white font-bold px-4 py-2.5 rounded-xl text-xs shadow-md transition"
           >
             <Download className="w-4 h-4" />

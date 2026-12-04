@@ -63,6 +63,17 @@ export const syncStudentsToCloud = async (students) => {
   }
 };
 
+const sanitizeAttendanceRecords = (records) =>
+  records
+    .filter(r => r && r.studentId && r.date)
+    .map(r => ({
+      studentId: String(r.studentId),
+      date: String(r.date),
+      jamKe: Number(r.jamKe || 1),
+      status: String(r.status || 'Hadir'),
+      catatan: String(r.catatan || '')
+    }));
+
 export const syncAttendanceToCloud = async (records, arg2, arg3) => {
   try {
     if (!records || !Array.isArray(records) || records.length === 0) return true;
@@ -86,7 +97,7 @@ export const syncAttendanceToCloud = async (records, arg2, arg3) => {
         date: dateStr,
         updatedAt: new Date().toISOString(),
         classes: {
-          [classId]: records
+          [classId]: sanitizeAttendanceRecords(records)
         }
       }, { merge: true });
       return true;
@@ -99,6 +110,9 @@ export const syncAttendanceToCloud = async (records, arg2, arg3) => {
         const c = r.kelas || 'all';
         if (!classesMap[c]) classesMap[c] = [];
         classesMap[c].push(r);
+      });
+      Object.keys(classesMap).forEach(c => {
+        classesMap[c] = sanitizeAttendanceRecords(classesMap[c]);
       });
       await setDoc(doc(db, "daily_attendance", dateStr), {
         date: dateStr,
@@ -122,6 +136,9 @@ export const syncAttendanceToCloud = async (records, arg2, arg3) => {
         const c = r.kelas || 'all';
         if (!classesMap[c]) classesMap[c] = [];
         classesMap[c].push(r);
+      });
+      Object.keys(classesMap).forEach(c => {
+        classesMap[c] = sanitizeAttendanceRecords(classesMap[c]);
       });
       await setDoc(doc(db, "daily_attendance", dStr), {
         date: dStr,

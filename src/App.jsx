@@ -29,7 +29,8 @@ import {
   getClasses, saveClasses,
   getStudents, saveStudents, sortStudentsAlphabetically,
   getAttendance, saveAttendance,
-  getGrades, saveGradeForClassSubject
+  getGrades, saveGradeForClassSubject,
+  safeSetLocalStorage, cleanupLegacyAttendanceCache
 } from './utils/storage';
 
 import {
@@ -137,34 +138,37 @@ export default function App() {
 
   // Real-time Firestore Listeners across all devices
   useEffect(() => {
+    // Purge legacy mts_attendance localStorage cache (>5MB UTF-16 on iOS WebKit) & stale drafts;
+    // Firestore persistentLocalCache (IndexedDB) handles offline caching cleanly without 5MB limits.
+    cleanupLegacyAttendanceCache();
+
     const unsubProfile = subscribeSchoolProfile((profile) => {
       setSchoolProfileState(profile);
-      localStorage.setItem('mts_school_profile', JSON.stringify(profile));
+      safeSetLocalStorage('mts_school_profile', profile);
       setIsCloudConnected(true);
     });
 
     const unsubClasses = subscribeClasses((classList) => {
       setClassesState(classList);
-      localStorage.setItem('mts_classes', JSON.stringify(classList));
+      safeSetLocalStorage('mts_classes', classList);
       setIsCloudConnected(true);
     });
 
     const unsubStudents = subscribeStudents((studentList) => {
       const sorted = sortStudentsAlphabetically(studentList);
       setStudentsState(sorted);
-      localStorage.setItem('mts_students', JSON.stringify(sorted));
+      safeSetLocalStorage('mts_students', sorted);
       setIsCloudConnected(true);
     });
 
     const unsubAttendance = subscribeAttendance((attendanceList) => {
       setAttendanceState(attendanceList);
-      localStorage.setItem('mts_attendance', JSON.stringify(attendanceList));
       setIsCloudConnected(true);
     });
 
     const unsubGrades = subscribeGrades((gradesMap) => {
       setGradesState(gradesMap);
-      localStorage.setItem('mts_grades', JSON.stringify(gradesMap));
+      safeSetLocalStorage('mts_grades', gradesMap);
       setIsCloudConnected(true);
     });
 
@@ -216,11 +220,10 @@ export default function App() {
     );
     const fullClassRecordsForDate = [...existingForClass, ...newRecords];
 
-    // 3. Update global local attendance state (smart deduplicate/merge)
+    // 3. Update global in-memory attendance state (smart deduplicate/merge)
     const filteredGlobal = attendance.filter(a => !newKeys.has(`${a.studentId}_${a.date}_${a.jamKe || 1}`));
     const updatedGlobal = [...filteredGlobal, ...newRecords];
     setAttendanceState(updatedGlobal);
-    localStorage.setItem('mts_attendance', JSON.stringify(updatedGlobal));
 
     // 4. Atomically sync ONLY this class's records for this date to Firestore (concurrent multi-device safe)
     await syncAttendanceToCloud(fullClassRecordsForDate, classId, dateStr);
@@ -416,6 +419,7 @@ export default function App() {
               onSaveProfile={handleSaveSchoolProfile}
               classes={classes}
               onSaveClasses={handleSaveClasses}
+              attendance={attendance}
               onLockAdmin={handleLockAdmin}
             />
           )}
